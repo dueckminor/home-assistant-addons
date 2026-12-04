@@ -2,7 +2,7 @@
 ARG BUILD_FROM=ghcr.io/hassio-addons/base:21.1.0
 
 # Platform selector stage
-FROM alpine:3.24 AS platform_selector
+FROM alpine:3.25 AS platform_selector
 
 COPY gateway-* /binaries/
 
