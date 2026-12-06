@@ -46,7 +46,7 @@ func (configRedirect *ConfigRedirect) GetHTTPSTarget() string {
 }
 
 func (configRedirect *ConfigRedirect) GetDNSTarget() string {
-	return fmt.Sprintf("udp://%s:%d", configRedirect.Target, configRedirect.DnsPort)
+	return fmt.Sprintf("tcp://%s:%d", configRedirect.Target, configRedirect.DnsPort)
 }
 
 type ConfigDomain struct {
