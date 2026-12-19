@@ -256,6 +256,9 @@ func (g *Gateway) startRoute(route *ConfigRoute) {
 			DisableServiceWorker: route.Options.DisableServiceWorker,
 			MetricCallback:       g.metricCallback,
 		}
+		if route.Options.Debug {
+			options.TraceFile = g.traceFileName(hostname)
+		}
 		if options.Auth {
 			if g.authClient == nil {
 				return
@@ -275,6 +278,13 @@ func (g *Gateway) startRoute(route *ConfigRoute) {
 	if strings.HasPrefix(route.Target, "proxy+tcp://") {
 		g.httpsServer.AddHandler(hostname, network.NewProxyDial(network.NewDialTCPRaw("tcp", route.Target[12:])))
 	}
+}
+
+// traceFileName returns the file into which the trace for 'hostname' is
+// written: <dataDir>/traces/<hostname>.txt
+func (g *Gateway) traceFileName(hostname string) string {
+	hostname = strings.NewReplacer("/", "_", "\\", "_").Replace(hostname)
+	return path.Join(g.dataDir, "traces", hostname+".txt")
 }
 
 func (g *Gateway) stopRoute(route *ConfigRoute) {
