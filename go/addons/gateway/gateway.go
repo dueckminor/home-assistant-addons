@@ -282,8 +282,13 @@ func (g *Gateway) startRoute(route *ConfigRoute) {
 
 // traceFileName returns the file into which the trace for 'hostname' is
 // written: <dataDir>/traces/<hostname>.txt
+// It returns an empty string (no tracing) if the hostname is not safe to be
+// used as a file name.
 func (g *Gateway) traceFileName(hostname string) string {
-	hostname = strings.NewReplacer("/", "_", "\\", "_").Replace(hostname)
+	if hostname == "" || strings.ContainsAny(hostname, "/\\\x00") || strings.Contains(hostname, "..") {
+		fmt.Printf("TRACE: refusing to trace invalid hostname %q\n", hostname)
+		return ""
+	}
 	return path.Join(g.dataDir, "traces", hostname+".txt")
 }
 
