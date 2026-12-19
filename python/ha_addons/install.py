@@ -10,6 +10,11 @@ def main():
         description="Install addons with web embed assets."
     )
     parser.add_argument(
+        "--debug",
+        action="store_true",
+        help='Debug build: do not set the Go build tag "release" (enables debug-only features).',
+    )
+    parser.add_argument(
         "component",
         nargs="?",
         default=None,
@@ -25,7 +30,11 @@ def main():
         additional_web_components = []
         if component_name == "gateway":
             additional_web_components = ["auth"]
-        install(component_name, additional_web_components=additional_web_components)
+        install(
+            component_name,
+            additional_web_components=additional_web_components,
+            debug=args.debug,
+        )
 
 
 if __name__ == "__main__":

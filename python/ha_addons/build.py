@@ -51,8 +51,12 @@ def build_web(component_name: str, fast: bool = False) -> None:
     print(f"   ✅ Web frontend build complete!", flush=True)
 
 
-def build_go(component_name: str) -> None:
-    """Build the Go backend binaries for multiple architectures."""
+def build_go(component_name: str, debug: bool = False) -> None:
+    """Build the Go backend binaries for multiple architectures.
+
+    Unless debug=True, the Go build tag "release" is set. Debug-only features
+    (e.g. full request tracing) are compiled out of release builds.
+    """
 
     go_file = os.path.join(
         root_dir, "go", "tools", component_name, f"{component_name}.go"
@@ -68,6 +72,11 @@ def build_go(component_name: str) -> None:
     print(f"🔧 Building Go backend for '{component_name}'...", flush=True)
     print(f"   📂 Source: {go_file}", flush=True)
     print(f"   📂 Output: {output_dir}", flush=True)
+    print(f"   🏷️  Debug build: {debug}", flush=True)
+
+    build_cmd = ["go", "build"]
+    if not debug:
+        build_cmd += ["-tags", "release"]
 
     for arch, goos_goarch in architectures.items():
         output_file = os.path.join(output_dir, f"{component_name}-{arch}")
@@ -76,7 +85,7 @@ def build_go(component_name: str) -> None:
         env["GOOS"], env["GOARCH"] = goos_goarch.split("/")
 
         print(f"   🏗️  Building for {arch} ({goos_goarch})...", flush=True)
-        subprocess.run(["go", "build", "-o", output_file, go_file], env=env, check=True)
+        subprocess.run(build_cmd + ["-o", output_file, go_file], env=env, check=True)
         print(f"      ✓ {os.path.basename(output_file)}", flush=True)
 
     print(f"   ✅ Go backend build complete!", flush=True)
@@ -167,22 +176,26 @@ def build(
     component_name: str,
     additional_web_components: list = [],
     fast: bool = False,
+    debug: bool = False,
 ) -> None:
     """Build the addon components."""
     for web_component in additional_web_components:
         build_web(web_component, fast=fast)
     build_web(component_name, fast=fast)
-    build_go(component_name)
+    build_go(component_name, debug=debug)
 
 
 def install(
-    component_name: str, homeassistant: str = "", additional_web_components: list = []
+    component_name: str,
+    homeassistant: str = "",
+    additional_web_components: list = [],
+    debug: bool = False,
 ) -> None:
     """Build and upload the addon to Home Assistant instance."""
     for web_component in additional_web_components:
         build_web(web_component)
     build_web(component_name)
-    build_go(component_name)
+    build_go(component_name, debug=debug)
     prepare_local(component_name)
     upload(component_name, homeassistant)
 
@@ -193,6 +206,11 @@ def main():
     )
     parser.add_argument(
         "--fast", action="store_true", help="Skip building if assets already exist."
+    )
+    parser.add_argument(
+        "--debug",
+        action="store_true",
+        help='Debug build: do not set the Go build tag "release" (enables debug-only features).',
     )
     parser.add_argument(
         "component",
@@ -212,6 +230,7 @@ def main():
             component_name,
             additional_web_components=additional_web_components,
             fast=args.fast,
+            debug=args.debug,
         )
 
 
