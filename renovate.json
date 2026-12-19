@@ -2,5 +2,13 @@
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
   "extends": [
     "config:recommended"
+  ],
+  "packageRules": [
+    {
+      "description": "vite 8 only supports sass ^1.70 as peer dependency; hold sass at v1 until vite supports v2",
+      "matchPackageNames": ["sass"],
+      "matchUpdateTypes": ["major"],
+      "enabled": false
+    }
   ]
 }
