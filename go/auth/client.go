@@ -8,12 +8,17 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"time"
 
 	"github.com/dueckminor/home-assistant-addons/go/utils/ginutil"
 	"github.com/gin-contrib/sessions"
 	"github.com/gin-gonic/gin"
 	"github.com/golang-jwt/jwt"
 )
+
+// sessionRefreshInterval defines how often the session cookie of an
+// authenticated client is re-issued, so that its lifetime slides forward.
+const sessionRefreshInterval = time.Hour
 
 type AuthClient struct {
 	AuthURI      string
@@ -39,9 +44,34 @@ func (ac *AuthClient) verifySession(c *gin.Context) bool {
 			c.AbortWithStatus(http.StatusInternalServerError)
 			return false
 		}
+		ac.refreshSession(c, session)
 		return true
 	}
 	return false
+}
+
+// refreshSession re-issues the session cookie (at most once per
+// sessionRefreshInterval), so that the session doesn't expire as long as it
+// is used regularly.
+func (ac *AuthClient) refreshSession(c *gin.Context, session sessions.Session) {
+	now := time.Now()
+	if refreshed, ok := session.Get("refreshed").(int64); ok {
+		if age := now.Sub(time.Unix(refreshed, 0)); age >= 0 && age < sessionRefreshInterval {
+			return
+		}
+	}
+	session.Set("refreshed", now.Unix())
+	if err := session.Save(); err != nil {
+		fmt.Println("failed to refresh session:", err)
+	}
+}
+
+// isWebSocketRequest returns true for WebSocket handshake requests. Browsers
+// can't follow redirects for those, so they must not be redirected to the
+// login page.
+func isWebSocketRequest(r *http.Request) bool {
+	return strings.EqualFold(r.Header.Get("Upgrade"), "websocket") ||
+		r.Header.Get("Sec-Fetch-Mode") == "websocket"
 }
 
 func (ac *AuthClient) handleAuth(c *gin.Context) {
@@ -66,6 +96,12 @@ func (ac *AuthClient) handleAuth(c *gin.Context) {
 	}
 
 	if sessionVerified {
+		return
+	}
+
+	if isWebSocketRequest(c.Request) {
+		c.Set("metric_classification", "auth_denied")
+		c.AbortWithStatus(http.StatusUnauthorized)
 		return
 	}
 
