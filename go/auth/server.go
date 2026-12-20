@@ -125,12 +125,17 @@ func (a *AuthServer) GetAuthClientConfig(clientId string) (c *AuthClientConfig, 
 	return a.clients.NewAuthClientConfig(clientId, false)
 }
 
+// SessionMaxAge is the lifetime of the session cookies. The gateway sessions
+// are renewed while they are in use (see sessionRefreshInterval), so this is
+// effectively the maximum period of inactivity.
+const SessionMaxAge = 30 * 24 * time.Hour
+
 func (a *AuthServer) GetSessionStore() sessions.Store {
 	if a.sessionStore == nil {
 		store := cookie.NewStore(a.config.AuthKey, a.config.EncKey)
 		store.Options(sessions.Options{
 			Path:     "/",
-			MaxAge:   int((12 * time.Hour).Seconds()),
+			MaxAge:   int(SessionMaxAge.Seconds()),
 			HttpOnly: true,
 			Secure:   true,
 			SameSite: http.SameSiteLaxMode,
