@@ -9,7 +9,7 @@ require (
 	github.com/gin-contrib/cors v1.7.12
 	github.com/gin-contrib/sessions v1.1.6
 	github.com/gin-contrib/static v1.1.11
-	github.com/gin-gonic/gin v1.12.0
+	github.com/gin-gonic/gin v1.13.0
 	github.com/goccy/go-yaml v1.19.2
 	github.com/golang-jwt/jwt v3.2.2+incompatible
 	github.com/gonzalop/ftp v1.8.0
