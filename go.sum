@@ -21,6 +21,8 @@ github.com/gin-contrib/cors v1.7.13 h1:GJCgMjnoaUnFRdf7nO5ZtZbVgcUPm8kVGCE8jYzFe
 github.com/gin-contrib/cors v1.7.13/go.mod h1:n0+Jvrf+Vu5q/TaFxxkdf56jECapXLuyFoBvkh+++XI=
 github.com/gin-contrib/sessions v1.1.6 h1:8wSMl7M3vSBjGBm54/JzC8YamOH/QITOeaU7QI6cXsg=
 github.com/gin-contrib/sessions v1.1.6/go.mod h1:lmot9XT1bnFqKm5n0G9hDzIkJcOBJtnKKkpiDcOsjlM=
+github.com/gin-contrib/sessions v1.1.7 h1:MSyRmaHmW1f3mzsAtHcqqC5PTgFn7vM9OubetD3Y8kU=
+github.com/gin-contrib/sessions v1.1.7/go.mod h1:zuHV33hV1fylZaQSw/Sxn9CI/Ojwg4SEUn1qYVYmy8I=
 github.com/gin-contrib/sse v1.1.1 h1:uGYpNwTacv5R68bSGMapo62iLTRa9l5zxGCps4hK6ko=
 github.com/gin-contrib/sse v1.1.1/go.mod h1:QXzuVkA0YO7o/gun03UI1Q+FTI8ZV/n5t03kIQAI89s=
 github.com/gin-contrib/static v1.1.11 h1:CJ8HORYHtOL3cr4FUinR13OtIAOSL6mEQckrB0hfhVQ=

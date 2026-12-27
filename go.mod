@@ -7,7 +7,7 @@ toolchain go1.27.5
 require (
 	github.com/eclipse/paho.mqtt.golang v1.5.2
 	github.com/gin-contrib/cors v1.7.13
-	github.com/gin-contrib/sessions v1.1.6
+	github.com/gin-contrib/sessions v1.1.7
 	github.com/gin-contrib/static v1.1.12
 	github.com/gin-gonic/gin v1.13.0
 	github.com/goccy/go-yaml v1.19.2
