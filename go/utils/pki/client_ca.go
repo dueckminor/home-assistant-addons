@@ -7,11 +7,11 @@ import (
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"encoding/pem"
+	"fmt"
 	"math/big"
 	"os"
 	"path/filepath"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	"github.com/dueckminor/home-assistant-addons/go/utils/crypto"
@@ -21,21 +21,29 @@ import (
 
 type IssuedCert struct {
 	Name     string    `json:"name"`
-	Serial   int64     `json:"serial"`
+	Serial   string    `json:"serial"` // hex
 	IssuedAt time.Time `json:"issued_at"`
 }
 
 type ClientCA struct {
-	mu         sync.RWMutex
-	dataDir    string
-	name       string
-	key        crypto.PrivateKey
-	cert       *x509.Certificate
-	pool       *x509.CertPool
-	issued     []IssuedCert
-	nextSerial atomic.Int64
+	mu      sync.RWMutex
+	dataDir string
+	name    string
+	key     crypto.PrivateKey
+	cert    *x509.Certificate
+	pool    *x509.CertPool
+	issued  []IssuedCert
 }
 
+// previousCAPattern matches archived CA files: ca.previous-<timestamp>.cert.pem
+// (and .key.pem). Archived CA certificates stay trusted, so client
+// certificates issued by a previous CA remain valid after a CA rotation.
+const previousCAPattern = "ca.previous-*.cert.pem"
+
+// NewClientCA loads the client CA from dataDir or creates it. If an existing
+// CA key is not ECDSA P-384 (e.g. an old RSA CA), the CA is rotated: the old
+// CA files are archived and a new P-384 CA is created for issuing. The old CA
+// certificate stays in the trust pool.
 func NewClientCA(dataDir, name string) (*ClientCA, error) {
 	if err := os.MkdirAll(dataDir, 0700); err != nil {
 		return nil, err
@@ -46,9 +54,31 @@ func NewClientCA(dataDir, name string) (*ClientCA, error) {
 	keyFile := filepath.Join(dataDir, "ca.key.pem")
 	certFile := filepath.Join(dataDir, "ca.cert.pem")
 
-	key, err := crypto.GetOrCreatePrivateKeyFile(keyFile)
-	if err != nil {
+	key, err := crypto.ReadPrivateKey(keyFile)
+	switch {
+	case err == nil && isP384Key(key):
+		// current CA key is fine
+	case err == nil:
+		fmt.Println("Client CA key is not ECDSA P-384, rotating the client CA (the old CA stays trusted)")
+		if err := archiveCA(keyFile, certFile); err != nil {
+			return nil, err
+		}
+		key = nil
+	case os.IsNotExist(err):
+		// A certificate without its key can't issue anything, but may
+		// have signed client certificates: keep trusting it.
+		if err := archiveCA("", certFile); err != nil {
+			return nil, err
+		}
+		key = nil
+	default:
 		return nil, err
+	}
+	if key == nil {
+		key, err = crypto.CreateECPrivateKeyFile(keyFile)
+		if err != nil {
+			return nil, err
+		}
 	}
 	ca.key = key
 
@@ -68,6 +98,9 @@ func NewClientCA(dataDir, name string) (*ClientCA, error) {
 		ca.cert = cert
 	} else {
 		block, _ := pem.Decode(certData)
+		if block == nil {
+			return nil, fmt.Errorf("%s: no PEM data", certFile)
+		}
 		cert, err := x509.ParseCertificate(block.Bytes)
 		if err != nil {
 			return nil, err
@@ -77,16 +110,81 @@ func NewClientCA(dataDir, name string) (*ClientCA, error) {
 
 	ca.pool = x509.NewCertPool()
 	ca.pool.AddCert(ca.cert)
-	ca.nextSerial.Store(2)
+	if err := ca.addPreviousCAs(); err != nil {
+		return nil, err
+	}
 
 	return ca, nil
 }
 
+// archiveCA renames the given CA key and certificate files (if they exist) to
+// ca.previous-<timestamp>.{key,cert}.pem. An empty keyFile is skipped.
+func archiveCA(keyFile, certFile string) error {
+	stamp := time.Now().UTC().Format("20060102-150405")
+	dir := filepath.Dir(certFile)
+	for _, f := range []struct{ src, suffix string }{
+		{keyFile, "key"},
+		{certFile, "cert"},
+	} {
+		if f.src == "" {
+			continue
+		}
+		dst := filepath.Join(dir, "ca.previous-"+stamp+"."+f.suffix+".pem")
+		if err := os.Rename(f.src, dst); err != nil && !os.IsNotExist(err) {
+			return err
+		}
+	}
+	return nil
+}
+
+// addPreviousCAs adds all archived, still valid CA certificates to the pool.
+func (ca *ClientCA) addPreviousCAs() error {
+	files, err := filepath.Glob(filepath.Join(ca.dataDir, previousCAPattern))
+	if err != nil {
+		return err
+	}
+	for _, file := range files {
+		data, err := os.ReadFile(file)
+		if err != nil {
+			return err
+		}
+		block, _ := pem.Decode(data)
+		if block == nil {
+			fmt.Println("ignoring previous client CA without PEM data:", file)
+			continue
+		}
+		cert, err := x509.ParseCertificate(block.Bytes)
+		if err != nil {
+			fmt.Println("ignoring unparsable previous client CA:", file, err)
+			continue
+		}
+		if time.Now().After(cert.NotAfter) {
+			fmt.Println("ignoring expired previous client CA:", file)
+			continue
+		}
+		ca.pool.AddCert(cert)
+	}
+	return nil
+}
+
+// randomSerial returns a random, positive 128 bit certificate serial number.
+func randomSerial() (*big.Int, error) {
+	serial, err := rand.Int(rand.Reader, new(big.Int).Lsh(big.NewInt(1), 128))
+	if err != nil {
+		return nil, err
+	}
+	return serial.Add(serial, big.NewInt(1)), nil
+}
+
 func (ca *ClientCA) createCACert() (*x509.Certificate, error) {
+	serial, err := randomSerial()
+	if err != nil {
+		return nil, err
+	}
 	template := &x509.Certificate{
-		SerialNumber: big.NewInt(1),
+		SerialNumber: serial,
 		Subject: pkix.Name{
-			CommonName: "Gateway Client CA (" + ca.name + ")",
+			CommonName: "Gateway Client CA (" + ca.name + ") " + time.Now().UTC().Format("2006-01"),
 		},
 		NotBefore:             time.Now().Add(-1 * time.Minute),
 		NotAfter:              time.Now().Add(10 * 365 * 24 * time.Hour),
@@ -119,9 +217,12 @@ func (ca *ClientCA) IssueClientCert(name string) (pfxData []byte, password strin
 		return nil, "", err
 	}
 
-	serial := ca.nextSerial.Add(1)
+	serial, err := randomSerial()
+	if err != nil {
+		return nil, "", err
+	}
 	template := &x509.Certificate{
-		SerialNumber: big.NewInt(serial),
+		SerialNumber: serial,
 		Subject:      pkix.Name{CommonName: name},
 		NotBefore:    time.Now().Add(-1 * time.Minute),
 		NotAfter:     time.Now().Add(2 * 365 * 24 * time.Hour),
@@ -151,7 +252,7 @@ func (ca *ClientCA) IssueClientCert(name string) (pfxData []byte, password strin
 	ca.mu.Lock()
 	ca.issued = append(ca.issued, IssuedCert{
 		Name:     name,
-		Serial:   serial,
+		Serial:   serial.Text(16),
 		IssuedAt: time.Now(),
 	})
 	ca.mu.Unlock()
