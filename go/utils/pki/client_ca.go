@@ -1,6 +1,8 @@
 package pki
 
 import (
+	"crypto/ecdsa"
+	"crypto/elliptic"
 	"crypto/rand"
 	"crypto/x509"
 	"crypto/x509/pkix"
@@ -112,7 +114,7 @@ func (ca *ClientCA) CACertPEM() string {
 // IssueClientCert generates a new client certificate signed by this CA.
 // Returns the PKCS#12 bundle bytes, a one-time password to protect it, and any error.
 func (ca *ClientCA) IssueClientCert(name string) (pfxData []byte, password string, err error) {
-	clientKey, err := crypto.CreatePrivateKey()
+	clientKey, err := ecdsa.GenerateKey(elliptic.P384(), rand.Reader)
 	if err != nil {
 		return nil, "", err
 	}
@@ -123,11 +125,11 @@ func (ca *ClientCA) IssueClientCert(name string) (pfxData []byte, password strin
 		Subject:      pkix.Name{CommonName: name},
 		NotBefore:    time.Now().Add(-1 * time.Minute),
 		NotAfter:     time.Now().Add(2 * 365 * 24 * time.Hour),
-		KeyUsage:     x509.KeyUsageKeyEncipherment | x509.KeyUsageDigitalSignature,
+		KeyUsage:     x509.KeyUsageDigitalSignature,
 		ExtKeyUsage:  []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth},
 	}
 
-	certDER, err := x509.CreateCertificate(rand.Reader, template, ca.cert, clientKey.Public(), ca.key)
+	certDER, err := x509.CreateCertificate(rand.Reader, template, ca.cert, &clientKey.PublicKey, ca.key)
 	if err != nil {
 		return nil, "", err
 	}
@@ -141,7 +143,7 @@ func (ca *ClientCA) IssueClientCert(name string) (pfxData []byte, password strin
 		return nil, "", err
 	}
 
-	pfxData, err = pkcs12.Legacy.Encode(clientKey.RSA(), clientCert, []*x509.Certificate{ca.cert}, password)
+	pfxData, err = pkcs12.Legacy.Encode(clientKey, clientCert, []*x509.Certificate{ca.cert}, password)
 	if err != nil {
 		return nil, "", err
 	}

@@ -54,16 +54,27 @@
                   <p class="text-body-2 text-medium-emphasis mb-3">
                     Download a client certificate to authenticate with mTLS instead of a password.
                   </p>
-                  <v-btn
-                    color="secondary"
-                    variant="tonal"
-                    size="large"
-                    @click="downloadCertificate"
-                    :loading="downloadingCert"
-                    prepend-icon="mdi-certificate"
-                  >
-                    Download Client Certificate
-                  </v-btn>
+                  <div class="d-flex flex-column ga-2">
+                    <v-btn
+                      color="secondary"
+                      variant="tonal"
+                      size="large"
+                      @click="downloadCertificate(false)"
+                      :loading="downloadingCert"
+                      prepend-icon="mdi-certificate"
+                    >
+                      Download as File (.p12)
+                    </v-btn>
+                    <v-btn
+                      color="secondary"
+                      variant="text"
+                      @click="downloadCertificate(true)"
+                      :disabled="downloadingCert"
+                      prepend-icon="mdi-apple-safari"
+                    >
+                      Install in Safari (Profile, no password)
+                    </v-btn>
+                  </div>
                 </div>
               </v-card-text>
             </v-card>
@@ -190,9 +201,11 @@
                 <v-card-text class="pa-4 pt-0">
                   <p class="text-body-2 mb-4">
                     The certificate file <strong>{{ certFilename }}</strong> has been saved.
-                    Use the password below when importing it on your device.
+                    <template v-if="certAsProfile">The password is embedded, you don't have to enter it.</template>
+                    <template v-else>Use the password below when importing it on your device.</template>
                   </p>
                   <v-text-field
+                    v-if="!certAsProfile"
                     :model-value="certPassword"
                     label="Import Password"
                     variant="outlined"
@@ -204,6 +217,7 @@
                     @click:append-inner="certPasswordVisible = !certPasswordVisible"
                   ></v-text-field>
                   <v-btn
+                    v-if="!certAsProfile"
                     variant="tonal"
                     color="primary"
                     size="small"
@@ -214,7 +228,8 @@
                     Copy Password
                   </v-btn>
                   <v-alert type="info" variant="tonal" density="compact" class="mt-4">
-                    This password will not be shown again. On iOS: Settings → General → VPN &amp; Device Management → tap the downloaded profile.
+                    <template v-if="certAsProfile">On iOS: tap <strong>Allow</strong> when Safari asks, then open the Settings app and tap <strong>Profile Downloaded</strong> at the top (or go to General → VPN &amp; Device Management) and tap <strong>Install</strong>. The profile is unsigned, so iOS shows a warning. The certificate is then available in Safari only.</template>
+                    <template v-else>This password will not be shown again. On iOS the file is saved in the Files app (Downloads); import it from there in the Home Assistant app (Settings → Companion App → Connection → Client Certificate).</template>
                   </v-alert>
                 </v-card-text>
                 <v-card-actions class="justify-end pa-4 pt-0">
@@ -470,6 +485,7 @@ export default {
 
     // Certificate download state
     const downloadingCert = ref(false)
+    const certAsProfile = ref(false)
     const showCertDialog = ref(false)
     const certPassword = ref('')
     const certFilename = ref('')
@@ -734,14 +750,15 @@ export default {
       }
     }
     
-    const downloadCertificate = async () => {
+    const downloadCertificate = async (asProfile = false) => {
       downloadingCert.value = true
+      certAsProfile.value = asProfile === true
       certPasswordVisible.value = false
       try {
         const response = await fetch('/certificates', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({})
+          body: JSON.stringify({ profile: asProfile === true })
         })
         if (!response.ok) throw new Error(`HTTP ${response.status}`)
 
@@ -749,9 +766,13 @@ export default {
 
         const disposition = response.headers.get('Content-Disposition') || ''
         const match = disposition.match(/filename="?([^"]+)"?/)
-        certFilename.value = match ? match[1] : credentials.username + '.p12'
+        certFilename.value = match ? match[1] : credentials.username + (asProfile === true ? '.mobileconfig' : '.p12')
 
-        const blob = await response.blob()
+        // Keep the server's type for profiles (iOS offers to install it);
+        // force a generic type for plain files so iOS just saves them.
+        const blob = new Blob([await response.arrayBuffer()], {
+          type: asProfile === true ? 'application/x-apple-aspen-config' : 'application/octet-stream'
+        })
         const url = URL.createObjectURL(blob)
         const a = document.createElement('a')
         a.href = url
@@ -942,6 +963,7 @@ export default {
 
       // Certificate download state
       downloadingCert,
+      certAsProfile,
       showCertDialog,
       certPassword,
       certFilename,
