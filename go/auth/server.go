@@ -415,6 +415,9 @@ func (a *AuthServer) generateCertificate(c *gin.Context) {
 	}
 	var params struct {
 		Name string `json:"name"`
+		// Profile: true delivers an Apple configuration profile
+		// (.mobileconfig, password embedded), false a plain .p12 file.
+		Profile bool `json:"profile"`
 	}
 	if err := c.ShouldBindJSON(&params); err != nil || params.Name == "" {
 		session := sessions.Default(c)
@@ -431,9 +434,25 @@ func (a *AuthServer) generateCertificate(c *gin.Context) {
 		return
 	}
 
+	if params.Profile {
+		// Apple configuration profile with the password embedded, so iOS
+		// installs the certificate without asking for a password.
+		profile, err := buildMobileconfig(params.Name, pfxData, password)
+		if err != nil {
+			c.AbortWithStatus(http.StatusInternalServerError)
+			return
+		}
+		c.Header("Content-Disposition", "attachment; filename=\""+params.Name+".mobileconfig\"")
+		c.Data(http.StatusOK, "application/x-apple-aspen-config", profile)
+		return
+	}
+
 	c.Header("Content-Disposition", "attachment; filename=\""+params.Name+".p12\"")
 	c.Header("X-PKCS12-Password", password)
-	c.Data(http.StatusOK, "application/x-pkcs12", pfxData)
+	// A generic MIME type makes iOS save a plain file (instead of offering
+	// to install it for Safari only), which other apps (e.g. the Home
+	// Assistant app) can import.
+	c.Data(http.StatusOK, "application/octet-stream", pfxData)
 }
 
 func (a *AuthServer) downloadCACert(c *gin.Context) {
