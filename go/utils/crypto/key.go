@@ -2,6 +2,8 @@ package crypto
 
 import (
 	"crypto"
+	"crypto/ecdsa"
+	"crypto/elliptic"
 	"crypto/rand"
 	"crypto/rsa"
 	"crypto/x509"
@@ -80,6 +82,33 @@ func CreatePrivateKey() (PrivateKey, error) {
 	}
 	p := &privateKey{Signer: key}
 	p.encode()
+	return p, nil
+}
+
+// CreateECPrivateKey creates a new ECDSA P-384 private key.
+func CreateECPrivateKey() (PrivateKey, error) {
+	key, err := ecdsa.GenerateKey(elliptic.P384(), rand.Reader)
+	if err != nil {
+		return nil, err
+	}
+	p := &privateKey{Signer: key}
+	if err := p.encode(); err != nil {
+		return nil, err
+	}
+	return p, nil
+}
+
+// CreateECPrivateKeyFile creates a new ECDSA P-384 private key and writes it
+// to keyFile, replacing an existing file.
+func CreateECPrivateKeyFile(keyFile string) (PrivateKey, error) {
+	p, err := CreateECPrivateKey()
+	if err != nil {
+		return nil, err
+	}
+	err = os.WriteFile(keyFile, []byte(p.PEM()), 0600)
+	if err != nil {
+		return nil, err
+	}
 	return p, nil
 }
 

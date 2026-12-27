@@ -37,9 +37,8 @@ func (csr *csr) OBJ() *x509.CertificateRequest {
 
 func NewCSR(csrFile string, privateKey PrivateKey, dnsNames ...string) (CSR, error) {
 	csrBin, err := x509.CreateCertificateRequest(rand.Reader, &x509.CertificateRequest{
-		SignatureAlgorithm: x509.SHA256WithRSA,
-		Subject:            pkix.Name{CommonName: dnsNames[0]},
-		DNSNames:           dnsNames,
+		Subject:  pkix.Name{CommonName: dnsNames[0]},
+		DNSNames: dnsNames,
 	}, privateKey)
 
 	if err != nil {

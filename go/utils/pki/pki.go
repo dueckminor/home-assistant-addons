@@ -2,6 +2,8 @@ package pki
 
 import (
 	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
 	"crypto/tls"
 	"fmt"
 	"io"
@@ -140,7 +142,9 @@ func (sc *serverCertificate) refreshLoopStep(ctx context.Context) (err error) {
 	fmt.Println("Valid-NotBefore:", chain[0].OBJ().NotBefore)
 	fmt.Println("Valid-NotAfter:", chain[0].OBJ().NotAfter)
 
-	if percentUsed < 60.0 {
+	if !isP384Key(key) {
+		fmt.Printf("Certificate key (%s) is not ECDSA P-384, forcing rotation\n", sc.dnsNames[0])
+	} else if percentUsed < 60.0 {
 		fmt.Println("no need to update")
 		select {
 		case <-ctx.Done():
@@ -151,12 +155,29 @@ func (sc *serverCertificate) refreshLoopStep(ctx context.Context) (err error) {
 	}
 
 	fmt.Println("trying to get a new certificate")
-	sc.createCert()
+	if err := sc.createCert(); err != nil {
+		// Wait before retrying, to not hammer the CA (rate limits) while
+		// the current certificate stays in use.
+		fmt.Println("failed to get a new certificate:", err)
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(time.Hour):
+		}
+	}
 	return nil
 }
 
+// isP384Key reports whether key is an ECDSA key on the P-384 curve.
+func isP384Key(key crypto.PrivateKey) bool {
+	pub, ok := key.Public().(*ecdsa.PublicKey)
+	return ok && pub.Curve == elliptic.P384()
+}
+
 func (sc *serverCertificate) createCert() (err error) {
-	key, err := crypto.GetOrCreatePrivateKeyFile(sc.newKeyFile)
+	// Always use a fresh ECDSA P-384 key for the new certificate, so
+	// renewals also migrate away from older RSA keys.
+	key, err := crypto.CreateECPrivateKeyFile(sc.newKeyFile)
 	if err != nil {
 		return err
 	}
