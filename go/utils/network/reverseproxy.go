@@ -20,6 +20,8 @@ type ReverseProxyOptions struct {
 	AuthSecret        string
 	SessionStore      sessions.Store
 	MetricCallback    MetricCallback
+	// Tracer, if set, records the requests selected by the user (in memory).
+	Tracer *TraceStore
 	// TraceFile, if set, enables full request/response tracing into that file.
 	// Only effective in debug builds (build tag "release" not set).
 	TraceFile string
@@ -53,6 +55,9 @@ func NewHostImplReverseProxy(uri string, options ...ReverseProxyOptions) http.Ha
 		if opt.MetricCallback != nil {
 			combinedOptions.MetricCallback = opt.MetricCallback
 		}
+		if opt.Tracer != nil {
+			combinedOptions.Tracer = opt.Tracer
+		}
 		if opt.TraceFile != "" {
 			combinedOptions.TraceFile = opt.TraceFile
 		}
@@ -61,6 +66,10 @@ func NewHostImplReverseProxy(uri string, options ...ReverseProxyOptions) http.Ha
 	// must be the first middleware, so that everything is traced
 	if mw := newTraceMiddleware(combinedOptions.TraceFile); mw != nil {
 		r.Use(mw)
+	}
+
+	if combinedOptions.Tracer != nil {
+		r.Use(combinedOptions.Tracer.Middleware())
 	}
 
 	if combinedOptions.MetricCallback != nil {

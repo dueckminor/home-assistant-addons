@@ -33,6 +33,7 @@ func NewGateway(dataDir string, distGateway string, distAuth string) (g *Gateway
 		distGateway: distGateway,
 		distAuth:    distAuth,
 		dataDir:     dataDir,
+		traceStore:  network.NewTraceStore(),
 	}
 
 	g.config, err = loadConfig(configFile)
@@ -67,6 +68,8 @@ type Gateway struct {
 
 	externalIPv4 dns.ExternalIP
 	externalIPv6 dns.ExternalIP
+
+	traceStore *network.TraceStore
 
 	metricsStore     *localmetrics.Store
 	metricsCollector *MetricsCollector
@@ -302,6 +305,9 @@ func (g *Gateway) startAuthServer(route *ConfigRoute) {
 	}
 	r := gin.Default()
 	_ = r.SetTrustedProxies(nil)
+
+	// first middleware, so that everything is traceable
+	r.Use(g.traceStore.Middleware())
 
 	if g.metricsCollector != nil {
 		r.Use(network.MetricMiddleware(g.metricCallback))

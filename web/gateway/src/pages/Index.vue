@@ -39,6 +39,10 @@
             <v-icon start>mdi-email</v-icon>
             Mail
           </v-tab>
+          <v-tab value="trace">
+            <v-icon start>mdi-bug</v-icon>
+            Trace
+          </v-tab>
         </v-tabs>
 
         <v-card-text class="pa-6">
@@ -74,6 +78,10 @@
             <v-tabs-window-item value="mail">
               <MailTab />
             </v-tabs-window-item>
+
+            <v-tabs-window-item value="trace">
+              <TraceTab :is-active="showSettings && activeTab === 'trace'" />
+            </v-tabs-window-item>
           </v-tabs-window>
         </v-card-text>
       </v-card>
@@ -96,6 +104,7 @@ import DomainsTab from '../components/tabs/DomainsTab.vue'
 import UsersTab from '../components/tabs/UsersTab.vue'
 import MailTab from '../components/tabs/MailTab.vue'
 import MetricsTab from '../components/tabs/MetricsTab.vue'
+import TraceTab from '../components/tabs/TraceTab.vue'
 import { apiGet, apiPost } from '../../../shared/utils/homeassistant.js'
 
 export default {
@@ -105,7 +114,8 @@ export default {
     DomainsTab,
     UsersTab,
     MailTab,
-    MetricsTab
+    MetricsTab,
+    TraceTab
   },
   setup() {
     const theme = useTheme()

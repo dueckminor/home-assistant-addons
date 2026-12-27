@@ -45,6 +45,9 @@ func (ac *AuthClient) verifySession(c *gin.Context) bool {
 			return false
 		}
 		ac.refreshSession(c, session)
+		if _, ok := c.Get("trace_auth"); !ok {
+			c.Set("trace_auth", "session")
+		}
 		return true
 	}
 	return false
@@ -63,7 +66,9 @@ func (ac *AuthClient) refreshSession(c *gin.Context, session sessions.Session) {
 	session.Set("refreshed", now.Unix())
 	if err := session.Save(); err != nil {
 		fmt.Println("failed to refresh session:", err)
+		return
 	}
+	c.Set("trace_auth", "session (refreshed)")
 }
 
 // isWebSocketRequest returns true for WebSocket handshake requests. Browsers
@@ -99,6 +104,7 @@ func (ac *AuthClient) handleAuth(c *gin.Context) {
 		return
 	}
 
+	c.Set("trace_auth", "no session")
 	if isWebSocketRequest(c.Request) {
 		c.Set("metric_classification", "auth_denied")
 		c.AbortWithStatus(http.StatusUnauthorized)
@@ -143,6 +149,7 @@ func (ac *AuthClient) handleAuth(c *gin.Context) {
 func (ac *AuthClient) handleMTLS(c *gin.Context) bool {
 	cert := c.Request.TLS.VerifiedChains[0][0]
 	session := sessions.Default(c)
+	c.Set("trace_auth", "mtls")
 	session.Set("access_token", "mtls:"+cert.Subject.CommonName)
 	session.Set("hostname", ginutil.GetHostname(c))
 	if err := session.Save(); err != nil {

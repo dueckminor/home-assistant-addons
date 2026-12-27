@@ -113,6 +113,15 @@ func (ep *Endpoints) setupEndpoints(r *gin.RouterGroup) {
 	r.GET("/metrics/paths", ep.GET_MetricsPaths)
 	r.GET("/metrics/ips", ep.GET_MetricsIPs)
 
+	// Request trace endpoints (time-boxed, in-memory)
+	r.GET("/trace", ep.GET_TraceStatus)
+	r.GET("/trace/client", ep.GET_TraceClient)
+	r.GET("/trace/hostnames", ep.GET_TraceHostnames)
+	r.POST("/trace/start", ep.POST_TraceStart)
+	r.POST("/trace/stop", ep.POST_TraceStop)
+	r.GET("/trace/entries", ep.GET_TraceEntries)
+	r.DELETE("/trace/entries", ep.DELETE_TraceEntries)
+
 	// Debug endpoint to inspect Home Assistant headers
 	r.GET("/debug/headers", ep.GET_DebugHeaders)
 }
