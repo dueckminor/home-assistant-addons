@@ -61,11 +61,14 @@ jobs:
       - name: Extract version
         id: version
         run: |
-          if [[ $GITHUB_REF == refs/tags/* ]]; then
-            echo "version=${GITHUB_REF#refs/tags/}" >> $GITHUB_OUTPUT
-          else
-            echo "version=latest" >> $GITHUB_OUTPUT
+          # The Supervisor pulls "image:" from config.yaml with the add-on's
+          # "version:" as tag, so tag the image with that version.
+          version=$(sed -n 's/^version: *"\{0,1\}\([^"]*\)"\{0,1\} *$/\1/p' "addons/${{ matrix.addon }}/config.yaml")
+          if [ -z "$version" ]; then
+            echo "no version found in addons/${{ matrix.addon }}/config.yaml"
+            exit 1
           fi
+          echo "version=$version" >> $GITHUB_OUTPUT
 
       - name: Build
         run: |
