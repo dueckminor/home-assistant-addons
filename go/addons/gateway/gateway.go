@@ -40,6 +40,10 @@ func NewGateway(dataDir string, distGateway string, distAuth string) (g *Gateway
 		return nil, err
 	}
 
+	if err = g.initAuthServer(); err != nil {
+		return nil, fmt.Errorf("initialize authentication server: %w", err)
+	}
+
 	return g, nil
 }
 
@@ -53,8 +57,9 @@ type Gateway struct {
 
 	wg sync.WaitGroup
 
-	authServer *auth.AuthServer
-	authClient *auth.AuthClient
+	authServer  *auth.AuthServer
+	authClient  *auth.AuthClient
+	authHandler *gin.Engine
 
 	clientCA *pki.ClientCA
 
@@ -138,6 +143,9 @@ func (g *Gateway) Start(ctx context.Context, dnsPort int, httpPort int, httpsPor
 			}
 		}
 		g.clientCA, err = pki.NewClientCA(path.Join(g.dataDir, "mtls"), primaryDomain)
+		if err == nil {
+			g.authServer.SetClientCA(g.clientCA)
+		}
 	}
 	if err == nil {
 		err = g.StartUI(ctx, 8099)
@@ -296,29 +304,28 @@ func (g *Gateway) stopRoute(route *ConfigRoute) {
 	g.httpsServer.DeleteHandler(hostname)
 }
 
-func (g *Gateway) startAuthServer(route *ConfigRoute) {
-	if g.authServer != nil {
-		panic("only one auth-server allowed")
-	}
+func (g *Gateway) initAuthServer() error {
 	r := gin.Default()
 	_ = r.SetTrustedProxies(nil)
 
-	if g.metricsCollector != nil {
-		r.Use(network.MetricMiddleware(g.metricCallback))
-		r.Use(func(c *gin.Context) {
-			c.Set("metric_classification", "auth_page")
-			c.Next()
-		})
-	}
+	r.Use(network.MetricMiddleware(g.metricCallback))
+	r.Use(func(c *gin.Context) {
+		c.Set("metric_classification", "auth_page")
+		c.Next()
+	})
 
 	var err error
 	g.authServer, err = auth.NewAuthServer(r, g.distAuth, path.Join(g.dataDir, "auth"))
 	if err != nil {
-		panic(err)
+		return err
 	}
+	g.authHandler = r
+	return nil
+}
 
-	if g.clientCA != nil {
-		g.authServer.SetClientCA(g.clientCA)
+func (g *Gateway) startAuthServer(route *ConfigRoute) {
+	if g.authClient != nil {
+		panic("only one auth-server allowed")
 	}
 
 	acc, err := g.authServer.GetAuthClientConfig("gateway")
@@ -336,7 +343,7 @@ func (g *Gateway) startAuthServer(route *ConfigRoute) {
 		Secret:       "",
 	}
 
-	g.httpsServer.AddHandler(hostname, r)
+	g.httpsServer.AddHandler(hostname, g.authHandler)
 }
 
 func (g *Gateway) AddDomain(domain ConfigDomain) (ConfigDomain, error) {
