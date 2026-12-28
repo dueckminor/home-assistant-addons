@@ -176,6 +176,10 @@ func (ep *Endpoints) DELETE_Domains(c *gin.Context) {
 
 func (ep *Endpoints) GET_ExternalIpv4(c *gin.Context) {
 	ext := ep.Gateway.ExternalIPv4()
+	if ext == nil && ep.Gateway.config.Dns.ExternalIpv4.Method == externalIPDisabled {
+		c.JSON(200, gin.H{"method": externalIPDisabled, "param": "", "address": "", "timestamp": time.Now()})
+		return
+	}
 	if ext == nil {
 		c.AbortWithStatusJSON(http.StatusNotFound, gin.H{"error": "external IPv4 not configured"})
 		return
@@ -197,35 +201,38 @@ func (ep *Endpoints) POST_ExternalIpv4(c *gin.Context) {
 	}{}
 	c.BindJSON(&body)
 
-	var externalIp dns.ExternalIP
-
-	testOnly := body.Test
-	method := body.Method
-	param := body.Param
-
-	switch method {
-	case "dns":
-		externalIp = dns.NewExternalIP("ip4", param)
-	}
-
-	ip, err := externalIp.Refresh()
+	externalIp, err := ep.Gateway.CreateExternalIPv4(body.Method, body.Param)
 	if err != nil {
-		c.AbortWithStatusJSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		c.AbortWithStatusJSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
 	}
 
-	if !testOnly {
-		ep.Gateway.config.Dns.ExternalIpv4.Method = method
-		ep.Gateway.config.Dns.ExternalIpv4.Param = param
-		ep.Gateway.SetExternalIPv4(externalIp)
-		ep.Gateway.config.save()
-
+	address := ""
+	if externalIp != nil {
+		ip, err := externalIp.Refresh()
+		if ip == nil {
+			c.AbortWithStatusJSON(http.StatusUnprocessableEntity, gin.H{"error": errorText(err)})
+			return
+		}
+		address = ip.String()
 	}
 
-	c.JSON(200, gin.H{"method": method, "param": param, "address": ip.String(), "timestamp": time.Now()})
+	if !body.Test {
+		ep.Gateway.config.Dns.ExternalIpv4.Method = body.Method
+		ep.Gateway.config.Dns.ExternalIpv4.Param = body.Param
+		ep.Gateway.SetExternalIPv4(externalIp)
+		ep.Gateway.config.save()
+	}
+
+	c.JSON(200, gin.H{"method": body.Method, "param": body.Param, "address": address, "timestamp": time.Now()})
 }
+
 func (ep *Endpoints) GET_ExternalIpv6(c *gin.Context) {
 	ext := ep.Gateway.ExternalIPv6()
+	if ext == nil && ep.Gateway.config.Dns.ExternalIpv6.Method == externalIPDisabled {
+		c.JSON(200, gin.H{"method": externalIPDisabled, "param": "", "address": "", "timestamp": time.Now()})
+		return
+	}
 	if ext == nil {
 		c.AbortWithStatusJSON(http.StatusNotFound, gin.H{"error": "external IPv6 not configured"})
 		return
@@ -245,18 +252,20 @@ func (ep *Endpoints) POST_ExternalIpv6(c *gin.Context) {
 	}{}
 	c.BindJSON(&body)
 
-	var externalIp dns.ExternalIP
-
 	externalIp, err := ep.Gateway.CreateExternalIPv6(body.Method, body.Param)
 	if err != nil {
 		c.AbortWithStatusJSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
 	}
 
-	ip, err := externalIp.Refresh()
-	if ip == nil {
-		c.AbortWithStatusJSON(http.StatusUnprocessableEntity, gin.H{"error": err.Error()})
-		return
+	address := ""
+	if externalIp != nil {
+		ip, err := externalIp.Refresh()
+		if ip == nil {
+			c.AbortWithStatusJSON(http.StatusUnprocessableEntity, gin.H{"error": errorText(err)})
+			return
+		}
+		address = ip.String()
 	}
 
 	if !body.Test {
@@ -266,7 +275,15 @@ func (ep *Endpoints) POST_ExternalIpv6(c *gin.Context) {
 		ep.Gateway.config.save()
 	}
 
-	c.JSON(200, gin.H{"method": body.Method, "param": body.Param, "address": ip.String(), "timestamp": time.Now()})
+	c.JSON(200, gin.H{"method": body.Method, "param": body.Param, "address": address, "timestamp": time.Now()})
+}
+
+// errorText avoids a nil pointer panic if a refresh returned neither IP nor error.
+func errorText(err error) string {
+	if err == nil {
+		return "no address found"
+	}
+	return err.Error()
 }
 
 func (ep *Endpoints) GET_Ipv4(c *gin.Context) {

@@ -32,6 +32,7 @@
           ></v-select>
           
           <v-text-field
+            v-if="dnsConfig.ipv4.method === 'dns'"
             v-model="dnsConfig.ipv4.source"
             label="IPv4 Source Address"
             variant="outlined"
@@ -54,7 +55,18 @@
             </template>
           </v-text-field>
 
+          <v-alert
+            v-if="dnsConfig.ipv4.method === 'none'"
+            type="info"
+            variant="tonal"
+            density="compact"
+            class="mb-2"
+          >
+            IPv4 is disabled. The DNS server doesn't answer A records.
+          </v-alert>
+
           <v-text-field
+            v-if="dnsConfig.ipv4.method !== 'none'"
             v-model="dnsConfig.ipv4.current"
             label="Current IPv4 Address"
             variant="outlined"
@@ -85,7 +97,7 @@
             </template>
           </v-text-field>
           
-          <div class="text-caption text-medium-emphasis">
+          <div v-if="dnsConfig.ipv4.method !== 'none'" class="text-caption text-medium-emphasis">
             Last updated: {{ dnsConfig.ipv4.lastUpdate || 'Never' }}
           </div>
         </v-card-text>
@@ -146,7 +158,18 @@
             </div>
           </v-alert>
 
+          <v-alert
+            v-if="dnsConfig.ipv6.method === 'none'"
+            type="info"
+            variant="tonal"
+            density="compact"
+            class="mb-2"
+          >
+            IPv6 is disabled. The DNS server doesn't answer AAAA records.
+          </v-alert>
+
           <v-text-field
+            v-if="dnsConfig.ipv6.method !== 'none'"
             v-model="dnsConfig.ipv6.current"
             label="Current IPv6 Address"
             variant="outlined"
@@ -177,7 +200,7 @@
             </template>
           </v-text-field>
           
-          <div class="text-caption text-medium-emphasis">
+          <div v-if="dnsConfig.ipv6.method !== 'none'" class="text-caption text-medium-emphasis">
             Last updated: {{ dnsConfig.ipv6.lastUpdate || 'Never' }}
           </div>
         </v-card-text>
