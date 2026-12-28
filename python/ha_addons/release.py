@@ -243,7 +243,7 @@ def ensure_gh_login(run: Runner, host: str) -> None:
     )
 
 
-def check_repository(run: Runner) -> None:
+def check_repository(run: Runner, resume: bool = False) -> None:
     step("Checking the repository")
     for tool in ("git", "gh"):
         if subprocess.run(["which", tool], capture_output=True).returncode != 0:
@@ -253,14 +253,21 @@ def check_repository(run: Runner) -> None:
         # Check now: failing after the release branch was pushed is annoying.
         ensure_gh_login(run, host)
     if run.read("git", "status", "--porcelain"):
-        raise ReleaseError("the working tree is not clean, commit or stash first")
+        if not resume:
+            raise ReleaseError("the working tree is not clean, commit or stash first")
+        # resume only fast-forwards main and starts the workflow, it doesn't
+        # commit anything: local changes stay untouched
+        print("   ℹ️  the working tree has uncommitted changes, they are left alone")
     branch = run.read("git", "branch", "--show-current")
     if branch != "main":
         raise ReleaseError(f"releases are made from 'main' (current branch: '{branch}')")
     run.read("git", "fetch", "origin", "main")
     local = run.read("git", "rev-parse", "HEAD")
     remote = run.read("git", "rev-parse", "origin/main")
-    if local != remote:
+    if local != remote and resume:
+        # continuing after the pull request was merged: catch up with it
+        sync_main(run)
+    elif local != remote:
         raise ReleaseError(
             "local 'main' differs from 'origin/main', run 'git pull --ff-only' "
             "(or push your commits through a pull request) first"
@@ -332,11 +339,19 @@ def wait_for_merge(run: Runner, branch: str, timeout_min: int) -> None:
     )
 
 
-def update_main(run: Runner, branch: str) -> None:
+def sync_main(run: Runner) -> None:
+    """Fast-forward the local main to origin/main (no 'git pull': it depends on
+    the user's pull.rebase setting)."""
+    run.do("git", "fetch", "origin", "main")
+    run.do("git", "merge", "--ff-only", "origin/main")
+
+
+def update_main(run: Runner, branch: Optional[str]) -> None:
     step("Updating local main")
     run.do("git", "checkout", "main")
-    run.do("git", "pull", "--ff-only", "origin", "main")
-    run.do("git", "branch", "-D", branch, check=False)
+    sync_main(run)
+    if branch:
+        run.do("git", "branch", "-D", branch, check=False)
 
 
 def run_workflow(run: Runner, watch: bool) -> None:
@@ -432,6 +447,12 @@ def main() -> int:
         "--dry-run", action="store_true", help="only show what would be done"
     )
     parser.add_argument(
+        "--resume",
+        action="store_true",
+        help="continue an interrupted release after its pull request was merged: "
+        "publish the version that main already has (no version argument needed)",
+    )
+    parser.add_argument(
         "--no-wait",
         action="store_true",
         help="do not wait for the workflow run to finish",
@@ -451,27 +472,36 @@ def main() -> int:
 
     run = Runner(args.dry_run)
     try:
-        check_repository(run)
+        check_repository(run, resume=args.resume)
 
-        with open(config_path(args.addon)) as f:
-            text = f.read()
+        if args.resume:
+            # what main has (also in dry-run mode, where main isn't fast-forwarded)
+            text = run.read("git", "show", f"origin/main:addons/{args.addon}/config.yaml")
+        else:
+            with open(config_path(args.addon)) as f:
+                text = f.read()
         current = read_version(text)
         image = read_image(text)
-        version = bump_version(current, args.version)
-        print(
-            f"\n📦 {args.addon}: {'.'.join(map(str, current))} → {version} ({image})",
-            flush=True,
-        )
-        if tuple(map(int, version.split("."))) <= current:
-            raise ReleaseError(f"{version} is not newer than the current version")
+        if args.resume:
+            version = ".".join(map(str, current))
+            print(f"\n📦 {args.addon}: publishing {version} ({image})", flush=True)
+        else:
+            version = bump_version(current, args.version)
+            print(
+                f"\n📦 {args.addon}: {'.'.join(map(str, current))} → {version} ({image})",
+                flush=True,
+            )
+            if tuple(map(int, version.split("."))) <= current:
+                raise ReleaseError(f"{version} is not newer than the current version")
         if image_exists(image, version):
             raise ReleaseError(f"{image}:{version} is already published")
         if args.dry_run:
             print("\n(dry-run: nothing will be changed)")
 
-        branch = create_release_pr(run, args.addon, version)
-        wait_for_merge(run, branch, args.merge_timeout)
-        update_main(run, branch)
+        if not args.resume:
+            branch = create_release_pr(run, args.addon, version)
+            wait_for_merge(run, branch, args.merge_timeout)
+            update_main(run, branch)
         run_workflow(run, watch=not args.no_wait)
         if not args.no_wait:
             verify_image(image, version, args.dry_run)
