@@ -103,12 +103,18 @@ def read_image(text: str) -> str:
 class Runner:
     def __init__(self, dry_run: bool):
         self.dry_run = dry_run
+        # extra environment for all commands, e.g. GH_TOKEN (never printed)
+        self.env: dict[str, str] = {}
+
+    def _env(self) -> dict[str, str]:
+        return {**os.environ, **self.env}
 
     def read(self, *cmd: str) -> str:
         """Run a read-only command (also in dry-run mode) and return stdout."""
         result = subprocess.run(
-            cmd, cwd=root_dir, check=False, capture_output=True, text=True
-        )
+            cmd, cwd=root_dir, check=False, capture_output=True, text=True,
+            env=self._env(),
+        )  # fmt: skip
         if result.returncode != 0:
             raise ReleaseError(
                 f"'{' '.join(cmd)}' failed:\n{result.stderr.strip() or result.stdout.strip()}"
@@ -120,7 +126,7 @@ class Runner:
         print(f"   $ {shlex.join(cmd)}", flush=True)
         if self.dry_run:
             return 0
-        result = subprocess.run(cmd, cwd=root_dir, check=False)
+        result = subprocess.run(cmd, cwd=root_dir, check=False, env=self._env())
         if check and result.returncode != 0:
             raise ReleaseError(f"'{' '.join(cmd)}' failed (exit {result.returncode})")
         return result.returncode
@@ -175,11 +181,77 @@ def image_exists(image: str, version: str) -> Optional[bool]:
 # --------------------------------------------------------------------------
 
 
+def git_host(remote_url: str) -> Optional[str]:
+    """Host name of a git remote URL (https://host/... or git@host:...)."""
+    m = re.match(r"(?:[a-z+]+://)?(?:[^@/]+@)?([^/:]+)[:/]", remote_url)
+    return m.group(1) if m else None
+
+
+def gh_logged_in(run: Runner, host: str) -> bool:
+    """Whether 'gh' can use the API of the host (a real call: 'gh auth status'
+    also fails because of unrelated, stale accounts)."""
+    result = subprocess.run(
+        ["gh", "api", "--hostname", host, "user", "--jq", ".login"],
+        cwd=root_dir, capture_output=True, text=True, env=run._env(),
+    )  # fmt: skip
+    return result.returncode == 0
+
+
+def git_credential_token(host: str) -> Optional[str]:
+    """Ask the git credential helper (e.g. Git Credential Manager) for a token."""
+    env = {**os.environ, "GIT_TERMINAL_PROMPT": "0", "GCM_INTERACTIVE": "never"}
+    result = subprocess.run(
+        ["git", "credential", "fill"],
+        input=f"protocol=https\nhost={host}\n\n",
+        cwd=root_dir, capture_output=True, text=True, env=env, timeout=30,
+    )  # fmt: skip
+    if result.returncode != 0:
+        return None
+    for line in result.stdout.splitlines():
+        if line.startswith("password=") and len(line) > len("password="):
+            return line[len("password="):]
+    return None
+
+
+def ensure_gh_login(run: Runner, host: str) -> None:
+    """Make sure 'gh' can talk to the host.
+
+    If 'gh' isn't logged in, fall back to the token of the git credential helper.
+    It is only passed to the gh commands of this run (via the environment) and
+    never printed or stored.
+    """
+    if gh_logged_in(run, host):
+        return
+    login_hint = f"gh auth login -h {host}"
+    try:
+        token = git_credential_token(host)
+    except (subprocess.TimeoutExpired, OSError):
+        token = None
+    if token:
+        run.env["GH_TOKEN" if host == "github.com" else "GH_ENTERPRISE_TOKEN"] = token
+        if gh_logged_in(run, host):
+            print(
+                f"   ℹ️  'gh' is not logged in to {host}, using the token of the git "
+                "credential helper for this run (not saved)"
+            )
+            return
+        run.env.pop("GH_TOKEN", None)
+        run.env.pop("GH_ENTERPRISE_TOKEN", None)
+    raise ReleaseError(
+        f"'gh' is not logged in to {host} and the git credential helper has no "
+        f"usable token. Run: {login_hint}"
+    )
+
+
 def check_repository(run: Runner) -> None:
     step("Checking the repository")
     for tool in ("git", "gh"):
         if subprocess.run(["which", tool], capture_output=True).returncode != 0:
             raise ReleaseError(f"'{tool}' is required but was not found")
+    host = git_host(run.read("git", "remote", "get-url", "origin"))
+    if host:
+        # Check now: failing after the release branch was pushed is annoying.
+        ensure_gh_login(run, host)
     if run.read("git", "status", "--porcelain"):
         raise ReleaseError("the working tree is not clean, commit or stash first")
     branch = run.read("git", "branch", "--show-current")
