@@ -5,6 +5,11 @@ on:
     tags:
       - 'v*'
   workflow_dispatch:
+    inputs:
+      force:
+        description: 'Rebuild and overwrite images whose version is already published'
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -76,11 +81,26 @@ jobs:
           fi
           echo "version=$version" >> $GITHUB_OUTPUT
 
+      - name: Check if this version is already published
+        id: published
+        env:
+          IMAGE: ghcr.io/${{ github.repository_owner }}/home-assistant-addons-${{ matrix.addon }}:${{ steps.version.outputs.version }}
+          FORCE: ${{ inputs.force }}
+        run: |
+          if [ "$FORCE" != "true" ] && docker buildx imagetools inspect "$IMAGE" > /dev/null 2>&1; then
+            echo "exists=true" >> $GITHUB_OUTPUT
+            echo "::notice title=${{ matrix.addon }}::$IMAGE already exists, skipping. Bump 'version:' in addons/${{ matrix.addon }}/config.yaml to publish a new release."
+          else
+            echo "exists=false" >> $GITHUB_OUTPUT
+          fi
+
       - name: Build
+        if: steps.published.outputs.exists != 'true'
         run: |
           ./scripts/build "${{matrix.addon}}"
 
       - name: Build and push multi-arch image
+        if: steps.published.outputs.exists != 'true'
         uses: docker/build-push-action@v7
         with:
           context: ./addons/${{ matrix.addon }}
