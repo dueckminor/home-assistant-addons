@@ -1,6 +1,7 @@
 name: "Home Assistant Gateway"
 description: "Home Assistant Gateway is a HTTP/S proxy with integrated DNS and Letsencrypt support"
 version: "0.1.0"
+image: ghcr.io/dueckminor/home-assistant-addons-gateway
 slug: "home_assistant_gateway"
 startup: "services"
 #apparmor: "local/gateway"

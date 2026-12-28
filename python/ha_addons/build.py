@@ -122,6 +122,15 @@ build_from:
             subprocess.run(["cp", "-r", src_path, dest_path], check=True)
         else:
             subprocess.run(["cp", src_path, dest_path], check=True)
+
+    # A local add-on must be built from the uploaded binaries. With an "image:"
+    # key the Supervisor would pull the released image instead.
+    config_path = os.path.join(gen_dir, "config.yaml")
+    if os.path.isfile(config_path):
+        with open(config_path) as f:
+            lines = f.readlines()
+        with open(config_path, "w") as f:
+            f.writelines(line for line in lines if not line.startswith("image:"))
     print(f"   ✅ Addon files copied!")
 
 
