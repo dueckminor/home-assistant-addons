@@ -395,6 +395,15 @@
                 <p class="text-body-2 text-medium-emphasis">
                   No domains configured. Add domains that should be handled by this DNS server.
                 </p>
+                <v-btn
+                  color="purple"
+                  variant="elevated"
+                  prepend-icon="mdi-web-plus"
+                  @click="openAddDomainWizard"
+                  size="small"
+                >
+                  Add Domain
+                </v-btn>
               </div>
             </v-col>
           </v-row>
