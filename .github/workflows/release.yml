@@ -38,6 +38,12 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v7
 
+      - name: Setup UV
+        uses: astral-sh/setup-uv@v10.4.2
+        with:
+          enable-cache: true
+          cache-python: true
+
       - name: Set up Go
         uses: actions/setup-go@v7
         with:
