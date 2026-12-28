@@ -1,0 +1,27 @@
+#!/usr/bin/env bash
+# Assemble the content of the "stable" branch, which the Home Assistant
+# Supervisor reads as add-on store: repository.yaml plus, for every add-on, the
+# files the store needs (no Dockerfile/rootfs/sources, the images are pre-built).
+#
+# usage: scripts/store-tree <target-dir>
+set -eou pipefail
+
+ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}" )/.." && pwd )"
+TARGET="${1:?usage: store-tree <target-dir>}"
+
+mkdir -p "${TARGET}"
+cp "${ROOT_DIR}/repository.yaml" "${TARGET}/"
+
+for dir in "${ROOT_DIR}"/addons/*/; do
+  [ -f "${dir}config.yaml" ] || continue
+  name="$(basename "${dir}")"
+  mkdir -p "${TARGET}/addons/${name}"
+  for file in config.yaml apparmor.txt README.md DOCS.md CHANGELOG.md icon.png logo.png; do
+    if [ -f "${dir}${file}" ]; then
+      cp "${dir}${file}" "${TARGET}/addons/${name}/"
+    fi
+  done
+  if [ -d "${dir}translations" ]; then
+    cp -R "${dir}translations" "${TARGET}/addons/${name}/"
+  fi
+done

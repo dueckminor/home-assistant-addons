@@ -10,6 +10,7 @@ dependencies = []
 ha-build = "ha_addons.build:main"
 ha-install = "ha_addons.install:main"
 ha-serve = "ha_addons.serve:main"
+ha-release = "ha_addons.release:main"
 
 [build-system]
 requires = ["hatchling"]

@@ -111,3 +111,55 @@ jobs:
             ghcr.io/${{ github.repository_owner }}/home-assistant-addons-${{ matrix.addon }}:latest
           cache-from: type=gha,scope=${{ matrix.addon }}
           cache-to: type=gha,mode=max,scope=${{ matrix.addon }}
+
+  # Publish the add-on store content to the "stable" branch. Home Assistant
+  # follows that branch, so it only sees versions whose images are published.
+  publish-store:
+    needs: build-and-push
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Check that this is the head of main
+        id: head
+        run: |
+          # Only the current main may be published, otherwise an older run
+          # (e.g. of an old tag) would move the store back.
+          if [ "$(git rev-parse HEAD)" != "$(git rev-parse origin/main)" ]; then
+            echo "publish=false" >> $GITHUB_OUTPUT
+            echo "::notice title=stable::$(git rev-parse --short HEAD) is not the head of main, the stable branch is not updated. Run the workflow on main."
+          else
+            echo "publish=true" >> $GITHUB_OUTPUT
+          fi
+
+      - name: Assemble store content
+        if: steps.head.outputs.publish == 'true'
+        run: |
+          ./scripts/store-tree "$RUNNER_TEMP/store"
+
+      - name: Update stable branch
+        if: steps.head.outputs.publish == 'true'
+        run: |
+          set -eu
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if git ls-remote --exit-code --heads origin stable > /dev/null; then
+            git fetch origin stable
+            git worktree add -B stable "$RUNNER_TEMP/stable" origin/stable
+          else
+            git worktree add --orphan -b stable "$RUNNER_TEMP/stable"
+          fi
+          cd "$RUNNER_TEMP/stable"
+          rsync -a --checksum --delete --exclude=.git "$RUNNER_TEMP/store/" ./
+          git add -A
+          if git diff --cached --quiet; then
+            echo "stable is already up to date"
+            exit 0
+          fi
+          git commit -m "Publish store content of ${GITHUB_SHA::7}"
+          git push origin stable
