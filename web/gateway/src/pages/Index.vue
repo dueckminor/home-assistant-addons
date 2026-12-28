@@ -144,12 +144,14 @@ export default {
       lastValidIPv6Source: '',
 
       ipDetectionMethods: [
-        { title: 'DNS', value: 'dns' }
+        { title: 'DNS', value: 'dns' },
+        { title: 'Disabled', value: 'none' }
       ],
 
       ipv6DetectionMethods: [
         { title: 'DNS', value: 'dns' },
-        { title: 'Home-Assistant', value: 'homeassistant' }
+        { title: 'Home-Assistant', value: 'homeassistant' },
+        { title: 'Disabled', value: 'none' }
       ],
 
       dnsConfig: {
@@ -183,6 +185,7 @@ export default {
   },
   watch: {
     'dnsConfig.ipv4.source'(newValue, oldValue) {
+      if (this.dnsConfig.ipv4.method !== 'dns') return
       if (newValue !== oldValue && newValue.trim() && this.initialLoadingComplete) {
         if (this.ipv4Timeout) clearTimeout(this.ipv4Timeout)
         this.ipv4Timeout = setTimeout(async () => {
@@ -201,9 +204,25 @@ export default {
         }, 500)
       }
     },
+    'dnsConfig.ipv4.method'(newMethod, oldMethod) {
+      if (newMethod === oldMethod || !this.initialLoadingComplete) return
+      if (newMethod === 'none') {
+        this.disableExternalIP('ipv4')
+      } else if (newMethod === 'dns' && this.dnsConfig.ipv4.source.trim()) {
+        this.validateAndUpdateIPv4Config(this.dnsConfig.ipv4.source).then(isValid => {
+          if (isValid) this.refreshIPv4()
+        })
+      }
+    },
     'dnsConfig.ipv6.method'(newMethod, oldMethod) {
       if (newMethod !== oldMethod && this.initialLoadingComplete) {
-        if (newMethod === 'homeassistant') {
+        if (newMethod === 'none') {
+          this.disableExternalIP('ipv6')
+        } else if (newMethod === 'dns' && this.dnsConfig.ipv6.source.trim()) {
+          this.validateAndUpdateIPv6Config(this.dnsConfig.ipv6.source).then(isValid => {
+            if (isValid) this.refreshIPv6()
+          })
+        } else if (newMethod === 'homeassistant') {
           this.validateAndUpdateIPv6Config('').then(isValid => {
             if (isValid) this.refreshIPv6()
           })
@@ -223,6 +242,7 @@ export default {
           this.dnsConfig.ipv4.source = data.param || ''
           this.dnsConfig.ipv4.current = data.error ? `Error: ${data.error}` : (data.address || '')
           this.dnsConfig.ipv4.method = data.method || 'dns'
+          if (data.method === 'none') this.dnsConfig.ipv4.current = ''
           this.dnsConfig.ipv4.lastUpdate = data.timestamp ? new Date(data.timestamp).toLocaleString() : null
           if (!data.error && data.param && data.address) this.lastValidIPv4Source = data.param
         }
@@ -236,6 +256,7 @@ export default {
           this.dnsConfig.ipv6.source = data.param || ''
           this.dnsConfig.ipv6.current = data.error ? `Error: ${data.error}` : (data.address || '')
           this.dnsConfig.ipv6.method = data.method || 'dns'
+          if (data.method === 'none') this.dnsConfig.ipv6.current = ''
           this.dnsConfig.ipv6.lastUpdate = data.timestamp ? new Date(data.timestamp).toLocaleString() : null
           if (!data.error && data.method === 'dns' && data.param) this.lastValidIPv6Source = data.param
         }
@@ -296,6 +317,17 @@ export default {
       } catch { /* ignore */ }
     },
 
+    // Switch off an address family (e.g. an internet connection without IPv6)
+    async disableExternalIP(family) {
+      try {
+        await apiPost(`dns/external/${family}`, { method: 'none' })
+        this.dnsConfig[family].current = ''
+        this.dnsConfig[family].lastUpdate = null
+      } catch {
+        this.dnsConfig[family].current = 'Error: could not disable'
+      }
+    },
+
     async revertIPv4Source() {
       if (this.lastValidIPv4Source) this.dnsConfig.ipv4.source = this.lastValidIPv4Source
     },
@@ -305,6 +337,7 @@ export default {
     },
 
     async refreshIPv4() {
+      if (this.dnsConfig.ipv4.method === 'none') return
       this.ipv4Loading = true
       try {
         const data = await apiGet('dns/external/ipv4')
@@ -321,6 +354,7 @@ export default {
     },
 
     async refreshIPv6() {
+      if (this.dnsConfig.ipv6.method === 'none') return
       this.ipv6Loading = true
       try {
         const data = await apiGet('dns/external/ipv6')

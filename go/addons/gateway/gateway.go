@@ -450,9 +450,13 @@ func (g *Gateway) SetExternalIPv6(extIp dns.ExternalIP) {
 	g.dnsServer.SetExternalIPv6(extIp)
 }
 
+// externalIPDisabled is the method to switch off an address family (e.g. an
+// internet connection without IPv6): no A/AAAA records are answered for it.
+const externalIPDisabled = "none"
+
 func (g *Gateway) CreateExternalIPv4(method, params string) (extIp dns.ExternalIP, err error) {
 	switch method {
-	case "":
+	case "", externalIPDisabled:
 		return nil, nil
 	case "dns":
 		return dns.NewExternalIP("ip4", params), nil
@@ -462,7 +466,7 @@ func (g *Gateway) CreateExternalIPv4(method, params string) (extIp dns.ExternalI
 
 func (g *Gateway) CreateExternalIPv6(method, params string) (extIp dns.ExternalIP, err error) {
 	switch method {
-	case "":
+	case "", externalIPDisabled:
 		return nil, nil
 	case "dns":
 		return dns.NewExternalIP("ip6", params), nil
