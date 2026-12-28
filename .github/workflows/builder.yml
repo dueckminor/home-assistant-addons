@@ -94,10 +94,12 @@ jobs:
             exit 1
           fi
           
-          if [ ! -f "addons/${{ matrix.addon }}/build.yml" ]; then
-            echo "ERROR: build.yml not found"  
-            exit 1
-          fi
+          for key in version image; do
+            if ! grep -q "^$key:" "addons/${{ matrix.addon }}/config.yaml"; then
+              echo "ERROR: '$key' missing in config.yaml"
+              exit 1
+            fi
+          done
           
           echo "✅ Addon configuration is valid"
 
