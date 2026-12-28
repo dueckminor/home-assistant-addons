@@ -1,0 +1,21 @@
+name: "Home Assistant Gateway"
+description: "Home Assistant Gateway is a HTTP/S proxy with integrated DNS and Letsencrypt support"
+version: "0.2.1"
+image: ghcr.io/dueckminor/home-assistant-addons-gateway
+slug: "home_assistant_gateway"
+startup: "services"
+hassio_api: true
+hassio_role: manager
+init: false
+ingress: true
+ingress_port: 8099
+arch:
+  - aarch64
+  - amd64
+ports:
+  53/tcp: 53
+  53/udp: 53
+  80/tcp: 80
+  443/tcp: 443
+options: {}
+schema: {}
