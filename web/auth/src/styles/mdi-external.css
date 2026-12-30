@@ -1,7 +1,7 @@
 /* Material Design Icons - Subset for Auth App (WOFF2 only) */
 @font-face {
   font-family: "Material Design Icons";
-  src: url("/assets/materialdesignicons-webfont.woff2") format("woff2");
+  src: url("../../node_modules/@mdi/font/fonts/materialdesignicons-webfont.woff2") format("woff2");
   font-weight: normal;
   font-style: normal;
   font-display: swap;
