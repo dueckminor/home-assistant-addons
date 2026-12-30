@@ -22,16 +22,52 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v7
-      
+
       - name: List addons
         id: list-addons
+        env:
+          FORCE: ${{ inputs.force }}
         run: |
-          addons=$(ls -d addons/*/ | xargs -n 1 basename | jq -R -s -c 'split("\n") | map(select(length > 0))')
-          echo "addons=$addons" >> $GITHUB_OUTPUT
-          echo "Found addons: $addons"
+          # The "stable" branch holds the add-on store content of the last
+          # published release. An add-on is listed if its "version:" differs
+          # from the one on "stable" (or with force, or if there is no
+          # "stable" branch yet).
+          version_of() {
+            sed -n 's/^version: *"\{0,1\}\([^"]*\)"\{0,1\} *$/\1/p'
+          }
+
+          have_stable=false
+          if git fetch --depth=1 origin stable 2> /dev/null; then
+            have_stable=true
+          fi
+
+          addons=()
+          for dir in addons/*/; do
+            addon=$(basename "$dir")
+            current=$(version_of < "addons/$addon/config.yaml")
+            published=""
+            if [ "$have_stable" = "true" ]; then
+              published=$(git show "FETCH_HEAD:addons/$addon/config.yaml" 2> /dev/null | version_of || true)
+            fi
+            if [ "$FORCE" = "true" ] || [ "$current" != "$published" ]; then
+              echo "$addon: '$published' -> '$current'"
+              addons+=("$addon")
+            else
+              echo "$addon: unchanged ($current)"
+            fi
+          done
+
+          if [ ${#addons[@]} -eq 0 ]; then
+            list='[]'
+          else
+            list=$(printf '%s\n' "${addons[@]}" | jq -R -s -c 'split("\n") | map(select(length > 0))')
+          fi
+          echo "addons=$list" >> $GITHUB_OUTPUT
+          echo "Addons to release: $list"
 
   build-and-push:
     needs: discover-addons
+    if: needs.discover-addons.outputs.addons != '[]'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -116,6 +152,8 @@ jobs:
   # follows that branch, so it only sees versions whose images are published.
   publish-store:
     needs: build-and-push
+    # build-and-push is skipped if no add-on version has changed
+    if: ${{ !cancelled() && needs.build-and-push.result != 'failure' }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
