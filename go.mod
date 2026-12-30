@@ -15,7 +15,7 @@ require (
 	github.com/gonzalop/ftp v1.8.0
 	github.com/google/uuid v1.6.0
 	github.com/gorilla/websocket v1.5.3
-	github.com/miekg/dns v1.1.74
+	github.com/miekg/dns v1.1.75
 	github.com/simonvetter/modbus v1.6.4
 	golang.org/x/crypto v0.62.0
 	golang.org/x/net v0.65.0
